@@ -140,6 +140,36 @@ body {
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* 当前播放信息标签 */
+.np-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.info-tag {
+  font-size: 11px; padding: 3px 9px; border-radius: 6px;
+  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
+}
+.info-tag b { color: var(--text); font-weight: 600; margin-left: 2px; }
+
+/* 实时日志 */
+.log-card { display: flex; flex-direction: column; }
+.mini-btn {
+  border: 1px solid var(--border); background: var(--card-2); color: var(--muted);
+  padding: 3px 10px; border-radius: 6px; cursor: pointer; font-size: 11px;
+}
+.mini-btn:hover { border-color: var(--accent); color: var(--text); }
+.log-box {
+  height: 220px; overflow-y: auto; background: #0b0e13;
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; line-height: 1.65;
+}
+.log-empty { color: var(--muted); text-align: center; padding-top: 60px; }
+.log-line { white-space: pre-wrap; word-break: break-all; color: var(--muted); }
+.log-time { color: #5d6b7d; }
+.log-level { font-weight: 600; }
+.log-src { color: #6f7d90; }
+.log-info .log-level { color: #58a6ff; }
+.log-warn .log-level, .log-warn { color: #e3b341; }
+.log-error .log-level, .log-error { color: #ff7b72; }
+
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; padding: 12px; }
   .topbar { padding: 12px; }

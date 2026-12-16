@@ -11,13 +11,15 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .config import DATA_DIR, HLS_DIR, load_config, save_config
+from .config import HLS_DIR, load_config, save_config
 from .discovery import pick_random_room
+from .logbuf import log
 from .resolver import StreamInfo, guess_kind, resolve_stream
 
 
@@ -30,18 +32,21 @@ class StreamSupervisor:
         self.stream_info: StreamInfo = StreamInfo()
         self.started_at: float = 0.0
         self.proc: Optional[subprocess.Popen] = None
-        self.log_handle = None
         self.playback_enabled: bool = True
         self.message: str = "就绪"
+        self.last_error: str = ""            # 最近一次拉取失败的可见原因
+        self.error_seq: int = 0              # 记录错误日志游标，用于取 ffmpeg 原因
         self._force_switch: bool = False
         self._retry_after: float = 0.0
         self._lock = asyncio.Lock()
         self._task: Optional[asyncio.Task] = None
         self._recent_rids: set = set()   # 自动发现时避免短期内重复同一直播间
-        self._discover_failed: bool = False
+        self._log_thread: Optional[threading.Thread] = None
 
     # ---------- 生命周期 ----------
     async def start(self) -> None:
+        mode = "自动发现" if self.cfg.get("auto_discover") else "手动列表"
+        log("INFO", f"守护进程启动，模式={mode}，轮播间隔={self.cfg['rotate_seconds']}秒，画质={self.cfg['quality']}")
         self._task = asyncio.create_task(self._loop(), name="stream-supervisor")
 
     async def stop(self) -> None:
@@ -71,6 +76,9 @@ class StreamSupervisor:
                     if proc_dead and time.time() - self.started_at < 5:
                         self._retry_after = time.time() + 15
                         self.message = "拉流失败，15 秒后重试"
+                        reason = self._collect_recent_error()
+                        self.last_error = reason or "ffmpeg 拉流进程异常退出"
+                        log("WARN", f"拉流中断：{self.last_error}（15 秒后重试）")
 
                     if auto_discover:
                         # 自动发现模式：到点/失败/手动切换时，拉一个随机游戏直播
@@ -121,6 +129,7 @@ class StreamSupervisor:
                 break
             except Exception as exc:  # noqa: BLE001 - 守护循环不能因单次异常退出
                 self.message = f"调度异常：{exc}"
+                log("ERROR", f"调度异常：{exc}")
             await asyncio.sleep(1)
 
     async def _switch_random(self) -> None:
@@ -131,14 +140,19 @@ class StreamSupervisor:
             proxy = os.getenv("DOUYIN_PROXY") or None
             recent = set(self._recent_rids)
 
+        log("INFO", f"正在从「{category}」分区随机发现直播…")
         room = await pick_random_room(category, cookies, proxy, exclude_rids=recent)
         if room is None:
+            reason = "未获取到分区直播列表（可能是网络、代理或 Cookie 问题，或该分区暂无直播）"
             async with self._lock:
                 self.message = "随机发现直播失败，15 秒后重试"
+                self.last_error = reason
                 self._retry_after = time.time() + 15
                 self.started_at = 0.0
                 self.current_item = None
+            log("WARN", f"随机发现失败：{reason}")
             return
+        log("INFO", f"发现直播间 {room.web_rid}｜{room.display_name}")
 
         # 维护最近直播间集合（只保留最近 8 个，避免长期重复）
         async with self._lock:
@@ -161,7 +175,11 @@ class StreamSupervisor:
             self.stream_info = StreamInfo(error="正在解析直播地址…")
             self.started_at = time.time()
             self.message = "解析中"
+            from .logbuf import logbuf
+            self.error_seq = logbuf._seq  # 记录本次切换时的日志位置
 
+        label = target.get("name") or target.get("input", "")
+        log("INFO", f"开始解析：{label}")
         info = await resolve_stream(
             target.get("input", ""),
             self.cfg.get("quality", "OD"),
@@ -180,12 +198,21 @@ class StreamSupervisor:
             self.started_at = time.time()
             if not info.is_live or not info.url:
                 self.message = info.error or "直播不可用"
+                raw_err = info.error or "直播不可用"
+                # 避免“解析失败：解析失败：…”重复前缀
+                self.last_error = raw_err if raw_err.startswith("解析失败") else f"解析失败：{raw_err}"
                 self._retry_after = time.time() + 15
-                if self.cfg.get("auto_rotate"):
+                log("WARN", self.last_error)
+                if self.cfg.get("auto_discover"):
+                    # 自动发现模式：立即换下一个随机直播
+                    self._force_switch = True
+                elif self.cfg.get("auto_rotate"):
                     self.current_idx = (self.current_idx + 1) % max(1, len(self.items))
                     self._force_switch = True
                 return
             self.message = "播放中"
+            self.last_error = ""
+            log("INFO", f"解析成功｜主播={info.anchor_name or '-'}｜清晰度={info.quality or '原始'}｜{info.stream_host}")
             self._spawn_ffmpeg_locked(info, target)
 
     def _spawn_ffmpeg_locked(self, info: StreamInfo, item: dict) -> None:
@@ -217,20 +244,52 @@ class StreamSupervisor:
             str(room_dir / "index.m3u8"),
         ]
         try:
-            self.log_handle = (DATA_DIR / "ffmpeg.log").open("a", buffering=1)
             self.proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,
-                stderr=self.log_handle,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
                 start_new_session=True,
             )
+            log("INFO", f"ffmpeg 已启动，开始拉流切片（房间 {key}）")
+            self._log_thread = threading.Thread(
+                target=self._pump_ffmpeg_log,
+                args=(self.proc,),
+                daemon=True,
+            )
+            self._log_thread.start()
         except FileNotFoundError:
             self.message = "未找到 ffmpeg，请检查镜像"
             self.stream_info.error = "未找到 ffmpeg"
+            self.last_error = "未找到 ffmpeg，请检查镜像"
+            log("ERROR", self.last_error)
+
+    def _pump_ffmpeg_log(self, proc: subprocess.Popen) -> None:
+        """后台线程逐行读 ffmpeg stderr → 内存日志 + stdout（不落盘）。"""
+        try:
+            assert proc.stderr is not None
+            for raw in iter(proc.stderr.readline, ""):
+                line = raw.rstrip()
+                if not line:
+                    continue
+                lower = line.lower()
+                # ffmpeg 的 error/failed/403/404 等单独标记成 WARN/ERROR，便于筛选失败原因
+                if any(k in lower for k in ("error", "failed", "invalid", "403", "404", "connection refused", "timed out")):
+                    log("ERROR", line, source="ffmpeg")
+                else:
+                    log("INFO", line, source="ffmpeg")
+        except Exception:  # noqa: BLE001 - 线程内异常不影响守护
+            pass
+
+    def _collect_recent_error(self) -> str:
+        """从本次切换之后的 ffmpeg 错误日志里提取失败原因。"""
+        from .logbuf import last_error
+        return (last_error(after_seq=self.error_seq) or "").strip()
 
     async def _kill_ffmpeg(self) -> None:
-        proc, handle = self.proc, self.log_handle
-        self.proc, self.log_handle = None, None
+        proc = self.proc
+        self.proc = None
         if proc is not None and proc.poll() is None:
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
@@ -243,9 +302,10 @@ class StreamSupervisor:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
                 except Exception:
                     pass
-        if handle is not None:
+        # 关闭 stderr 管道，释放日志线程
+        if proc is not None and proc.stderr is not None:
             try:
-                handle.close()
+                proc.stderr.close()
             except Exception:
                 pass
 
@@ -311,6 +371,7 @@ class StreamSupervisor:
                 if time.time() - self.started_at >= self.cfg["rotate_seconds"]:
                     self._force_switch = True
         if switch_category:
+            log("INFO", f"设置变更：自动发现={'开' if self.cfg.get('auto_discover') else '关'}，分类={self.cfg.get('discover_category')}，将立即切换直播")
             await self._kill_ffmpeg()
 
     async def refresh_random(self) -> None:
@@ -354,6 +415,7 @@ class StreamSupervisor:
         async with self._lock:
             self.playback_enabled = False
             self.message = "已停止"
+        log("INFO", "用户停止了后台拉流")
         await self._kill_ffmpeg()
 
     async def play(self) -> None:
@@ -361,8 +423,19 @@ class StreamSupervisor:
             self.playback_enabled = True
             self._force_switch = True
             self._retry_after = 0.0
+            self.last_error = ""
             if not self.items and not self.cfg.get("auto_discover"):
                 self.message = "播放列表为空"
+        log("INFO", "用户恢复了后台拉流")
+
+    @staticmethod
+    def _room_id(input_url: str, item_id: str) -> str:
+        """从直播间链接或发现条目 id 中提取房间号。"""
+        m = re.search(r"/(\d{6,})", input_url or "")
+        if m:
+            return m.group(1)
+        m = re.search(r"discovered-(\d+)", item_id or "")
+        return m.group(1) if m else ""
 
     # ---------- 状态输出 ----------
     def status(self) -> dict:
@@ -382,6 +455,7 @@ class StreamSupervisor:
                 "name": item.get("name", ""),
                 "input": item.get("input", ""),
                 "kind": guess_kind(item.get("input", "")),
+                "room_id": self._room_id(item.get("input", ""), item.get("id", "")),
                 "anchor_name": info.anchor_name,
                 "title": info.title,
                 "quality": info.quality,
@@ -402,6 +476,7 @@ class StreamSupervisor:
             "auto_discover": bool(self.cfg.get("auto_discover")),
             "discover_category": self.cfg.get("discover_category", "game"),
             "current": current,
+            "last_error": self.last_error,
             "items": [
                 {
                     "id": it.get("id", ""),

@@ -36,6 +36,7 @@ class CurrentView(BaseModel):
     name: str
     input: str
     kind: str
+    room_id: str = ""
     anchor_name: str = ""
     title: str = ""
     quality: str = ""
@@ -57,4 +58,5 @@ class StatusView(BaseModel):
     current: Optional[CurrentView] = None
     items: List[ItemView] = []
     message: str = ""
+    last_error: str = ""
     ffmpeg_alive: bool = False

@@ -35,6 +35,10 @@
           <span class="dot">·</span>
           <span id="npHost">—</span>
         </div>
+        <div class="np-tags">
+          <span class="info-tag">房间号 <b id="npRoom">—</b></span>
+          <span class="info-tag">清晰度 <b id="npQualityTag">—</b></span>
+        </div>
         <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
         <div class="np-times">
           <span id="npElapsed">00:00</span>
@@ -111,6 +115,15 @@
           <span class="count" id="itemCount">0</span>
         </div>
         <ul class="playlist" id="playlist"></ul>
+      </section>
+
+      <section class="card log-card">
+        <div class="section-head">
+          <h2>实时日志</h2>
+          <button id="btnClearLog" class="mini-btn">清空</button>
+        </div>
+        <div class="log-box" id="logBox"><div class="log-empty">等待日志…</div></div>
+        <p class="hint">日志仅在内存中滚动保存，自动淘汰旧记录，不落盘。</p>
       </section>
     </aside>
   </main>

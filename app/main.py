@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import HLS_DIR
+from .logbuf import logbuf
 from .models import ItemCreate, ItemView, SettingsUpdate, StatusView
 from .supervisor import StreamSupervisor
 
@@ -46,6 +47,18 @@ async def index():
 
 @app.get("/healthz")
 async def healthz():
+    return {"ok": True}
+
+
+@app.get("/api/logs")
+async def get_logs(after: int = 0, limit: int = 120):
+    """拉取内存日志（不落盘、自动淘汰）。after 用于增量拉取。"""
+    return {"logs": logbuf.tail(limit=min(max(limit, 1), 200), after_seq=after)}
+
+
+@app.post("/api/logs/clear")
+async def clear_logs():
+    logbuf.clear()
     return {"ok": True}
 
 

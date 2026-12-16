@@ -29,4 +29,5 @@ COPY config.example.json ./config.example.json
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+# info 级别输出启动/业务日志到标准输出（容器日志页可见），关闭高频访问日志避免刷屏
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info", "--no-access-log"]

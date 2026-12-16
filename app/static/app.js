@@ -134,11 +134,14 @@ function render(s) {
   applySettingsUI(s);
 
   const c = s.current;
+  const failure = s.last_error || '';
   if (c) {
     $('npTitle').textContent = c.name || c.anchor_name || '未命名直播';
     $('npAnchor').textContent = c.anchor_name || '未知主播';
     $('npQuality').textContent = c.quality || '原始画质';
     $('npHost').textContent = c.stream_host || c.kind;
+    $('npRoom').textContent = c.room_id || '—';
+    $('npQualityTag').textContent = c.quality || '原始';
     const elapsed = c.elapsed || 0;
     $('npElapsed').textContent = fmt(elapsed);
     $('npRemaining').textContent = s.auto_rotate ? `轮播剩余 ${fmt(c.remaining || 0)}` : '轮播已关闭';
@@ -146,23 +149,27 @@ function render(s) {
       ? Math.min(100, (elapsed / Math.max(1, s.rotate_seconds)) * 100)
       : (s.running ? 100 : 0);
     $('progressBar').style.width = pct + '%';
-    const err = c.error && c.error !== '播放中' ? c.error : '';
+    // 失败原因优先展示 last_error，其次展示当前解析/流错误
+    const err = failure || (c.error && c.error !== '播放中' && c.error !== '解析中' ? c.error : '');
     $('errorBox').hidden = !err;
-    $('errorBox').textContent = err;
+    $('errorBox').textContent = err ? ('拉取失败原因：' + err) : '';
     $('playerOverlay').style.display = s.running ? 'none' : 'grid';
-    $('playerOverlay').textContent = s.running ? '' : (err || s.message || '等待播放…');
+    $('playerOverlay').textContent = s.running ? '' : (err ? '拉取失败' : (s.message || '等待播放…'));
     attachStream(c.hls_url);
   } else {
     $('npTitle').textContent = '未选择直播';
     $('npAnchor').textContent = '—';
     $('npQuality').textContent = '—';
     $('npHost').textContent = '—';
+    $('npRoom').textContent = '—';
+    $('npQualityTag').textContent = '—';
     $('npElapsed').textContent = '00:00';
     $('npRemaining').textContent = '轮播剩余 —';
     $('progressBar').style.width = '0%';
-    $('errorBox').hidden = true;
+    $('errorBox').hidden = !failure;
+    $('errorBox').textContent = failure ? ('拉取失败原因：' + failure) : '';
     $('playerOverlay').style.display = 'grid';
-    $('playerOverlay').textContent = s.message || '播放列表为空';
+    $('playerOverlay').textContent = failure ? '拉取失败' : (s.message || '播放列表为空');
     if (hls) { hls.destroy(); hls = null; }
     currentSrc = '';
     video.removeAttribute('src');
@@ -233,5 +240,49 @@ $('addForm').onsubmit = async (e) => {
   } catch (err) { toast(err.message); }
 };
 
+let lastLogSeq = 0;
+
+function levelClass(level) {
+  if (level === 'ERROR') return 'log-error';
+  if (level === 'WARN') return 'log-warn';
+  if (level === 'INFO') return 'log-info';
+  return 'log-other';
+}
+
+function renderLogs(logs) {
+  if (!logs || !logs.length) return;
+  const box = $('logBox');
+  const empty = box.querySelector('.log-empty');
+  if (empty) empty.remove();
+  for (const e of logs) {
+    const line = document.createElement('div');
+    line.className = 'log-line ' + levelClass(e.level);
+    const src = e.source && e.source !== 'app' ? ` <span class="log-src">[${esc(e.source)}]</span>` : '';
+    line.innerHTML = `<span class="log-time">${esc(e.time)}</span> <span class="log-level">${esc(e.level)}</span>${src} ${esc(e.message)}`;
+    box.appendChild(line);
+    lastLogSeq = Math.max(lastLogSeq, e.seq || 0);
+  }
+  // 只保留最近 200 行，避免 DOM 无限增长
+  while (box.children.length > 200) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function pullLogs() {
+  try {
+    const r = await api(`/api/logs?after=${lastLogSeq}&limit=120`);
+    renderLogs(r.logs || []);
+  } catch (_) { /* 日志拉取失败静默处理 */ }
+}
+
+$('btnClearLog').onclick = async () => {
+  try {
+    await api('/api/logs/clear', { method: 'POST' });
+    $('logBox').innerHTML = '<div class="log-empty">日志已清空</div>';
+    lastLogSeq = 0;
+  } catch (e) { toast(e.message); }
+};
+
 setInterval(refresh, 1500);
+setInterval(pullLogs, 2000);
 refresh();
+pullLogs();
