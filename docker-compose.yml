@@ -1,0 +1,17 @@
+services:
+  douyin-live-hub:
+    build: .
+    image: douyin-live-hub:latest
+    container_name: douyin-live-hub
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./hls:/app/hls
+    environment:
+      TZ: Asia/Shanghai
+      # 某些直播间需要登录态时，填入从浏览器复制的 Cookie 字符串
+      # DOUYIN_COOKIES: "ttwid=...; sessionid=..."
+      # DOUYIN_PROXY: "http://user:pass@host:port"
+    stop_signal: SIGTERM

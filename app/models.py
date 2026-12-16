@@ -1,0 +1,56 @@
+"""API 请求/响应模型。"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class ItemCreate(BaseModel):
+    input: str = Field(..., description="抖音分享链接 / 直播间链接 / .m3u8 .flv 直链")
+    name: Optional[str] = Field(default="", description="自定义显示名称")
+
+
+class ItemUpdate(BaseModel):
+    name: Optional[str] = None
+    input: Optional[str] = None
+
+
+class SettingsUpdate(BaseModel):
+    auto_rotate: Optional[bool] = None
+    rotate_seconds: Optional[int] = None
+    quality: Optional[str] = None
+
+
+class ItemView(BaseModel):
+    id: str
+    name: str
+    input: str
+    kind: str
+
+
+class CurrentView(BaseModel):
+    id: str
+    name: str
+    input: str
+    kind: str
+    anchor_name: str = ""
+    title: str = ""
+    quality: str = ""
+    hls_url: str = ""
+    stream_host: str = ""
+    started_at: float = 0.0
+    elapsed: float = 0.0
+    remaining: float = 0.0
+    error: str = ""
+
+
+class StatusView(BaseModel):
+    running: bool
+    auto_rotate: bool
+    rotate_seconds: int
+    quality: str
+    current: Optional[CurrentView] = None
+    items: List[ItemView] = []
+    message: str = ""
+    ffmpeg_alive: bool = False

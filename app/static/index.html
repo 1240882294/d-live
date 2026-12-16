@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>抖音直播轮播盒</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/hls.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js'"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">▶</span>
+      <div>
+        <h1>抖音直播轮播盒</h1>
+        <p>后台常驻拉流 · Web 监控 · 自动轮播</p>
+      </div>
+    </div>
+    <div class="status-pill" id="statusPill">连接中…</div>
+  </header>
+
+  <main class="layout">
+    <section class="card player-card">
+      <div class="player-wrap">
+        <video id="video" controls autoplay muted playsinline></video>
+        <div class="player-overlay" id="playerOverlay">等待播放…</div>
+      </div>
+
+      <div class="now-playing">
+        <div class="np-title" id="npTitle">未选择直播</div>
+        <div class="np-meta">
+          <span id="npAnchor">—</span>
+          <span class="dot">·</span>
+          <span id="npQuality">—</span>
+          <span class="dot">·</span>
+          <span id="npHost">—</span>
+        </div>
+        <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+        <div class="np-times">
+          <span id="npElapsed">00:00</span>
+          <span id="npRemaining">轮播剩余 —</span>
+        </div>
+        <div class="error-box" id="errorBox" hidden></div>
+      </div>
+
+      <div class="controls">
+        <button id="btnPrev" class="btn">上一条</button>
+        <button id="btnPlay" class="btn primary">开始/继续</button>
+        <button id="btnPause" class="btn">停止</button>
+        <button id="btnNext" class="btn">下一条</button>
+        <button id="btnMute" class="btn ghost">取消静音</button>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2>轮播设置</h2>
+        <label class="row">
+          <span>自动轮播</span>
+          <input type="checkbox" id="autoRotate">
+        </label>
+        <label class="row">
+          <span>间隔（秒）</span>
+          <input type="number" id="rotateSeconds" min="10" step="10" value="300">
+        </label>
+        <label class="row">
+          <span>画质</span>
+          <select id="quality">
+            <option value="OD">原画 OD</option>
+            <option value="UHD">超清 UHD</option>
+            <option value="HD">高清 HD</option>
+            <option value="SD">标清 SD</option>
+            <option value="LD">流畅 LD</option>
+          </select>
+        </label>
+        <p class="hint">画质在下一次切换/重连时生效。</p>
+      </section>
+
+      <section class="card">
+        <h2>添加直播</h2>
+        <form id="addForm">
+          <input type="text" id="inputUrl" placeholder="抖音分享链接 / 直播间链接 / .m3u8 .flv 直链" required>
+          <input type="text" id="inputName" placeholder="备注名称（可选）">
+          <button type="submit" class="btn primary full">加入播放列表</button>
+        </form>
+      </section>
+
+      <section class="card playlist-card">
+        <div class="section-head">
+          <h2>播放列表</h2>
+          <span class="count" id="itemCount">0</span>
+        </div>
+        <ul class="playlist" id="playlist"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    仅供个人合法观看与调试使用。请遵守平台服务条款与版权法规；不要用于公开转播、绕过访问控制或任何商业分发。
+  </footer>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

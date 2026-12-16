@@ -1,0 +1,9 @@
+__pycache__
+*.pyc
+.git
+.gitignore
+data/*
+hls/*
+!data/.gitkeep
+!hls/.gitkeep
+README.md
