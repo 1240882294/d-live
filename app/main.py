@@ -104,6 +104,13 @@ async def control_pause(request: Request):
     return {"ok": True}
 
 
+@app.post("/api/control/shuffle")
+async def control_shuffle(request: Request):
+    """立即随机换一个直播（自动发现模式）。"""
+    await sup(request).refresh_random()
+    return {"ok": True}
+
+
 @app.post("/api/items/{item_id}/play")
 async def control_play_item(request: Request, item_id: str):
     if not await sup(request).switch_to(item_id):

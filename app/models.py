@@ -20,6 +20,8 @@ class SettingsUpdate(BaseModel):
     auto_rotate: Optional[bool] = None
     rotate_seconds: Optional[int] = None
     quality: Optional[str] = None
+    auto_discover: Optional[bool] = None
+    discover_category: Optional[str] = None
 
 
 class ItemView(BaseModel):
@@ -50,6 +52,8 @@ class StatusView(BaseModel):
     auto_rotate: bool
     rotate_seconds: int
     quality: str
+    auto_discover: bool = False
+    discover_category: str = "game"
     current: Optional[CurrentView] = None
     items: List[ItemView] = []
     message: str = ""

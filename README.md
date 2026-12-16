@@ -8,7 +8,8 @@
 
 - **后台常驻**：拉流与 HLS 切片运行在容器内，与浏览器是否打开无关；关掉网页、断开连接都不影响后台继续播放。
 - **零转码**：`ffmpeg -c copy` 直接把直播流切成 HLS 分片，CPU 占用很低，不重新编码。
-- **自动轮播**：按设定间隔在播放列表中顺序切换，主播下播/链接失效时自动跳过。
+- **自动发现直播**：无需手动输入链接，开启后自动从抖音分区（默认「游戏」）拉取随机正在直播的房间，到点自动换下一个。默认每 **15 分钟**换一个。
+- **自动轮播**：按设定间隔切换；主播下播/链接失效时自动跳过。开启自动发现后，轮播改为随机拉取新直播。
 - **灵活输入**：支持抖音分享链接（`v.douyin.com/...`）、直播间页面链接，也支持 `.m3u8` / `.flv` 直链。
 - **Web 监控**：单页界面实时显示当前主播、画质、已播时长、轮播倒计时、错误信息和播放列表。
 - **配置持久化**：播放列表与设置保存在 `data/config.json`，可通过 Docker 卷持久化。
@@ -59,9 +60,47 @@ docker compose up -d
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
 ```
 
+## 绿联 NAS 本地部署（/volume1/docker/dlive）
+
+`docker-compose.yml` 的数据挂载已固定到你的 NAS 本地目录：
+
+| 宿主机路径 | 容器内路径 | 用途 |
+| --- | --- | --- |
+| `/volume1/docker/dlive/data` | `/app/data` | 持久化配置、ffmpeg 日志 |
+| `/volume1/docker/dlive/hls` | `/app/hls` | 运行时 HLS 分片 |
+
+部署步骤：
+
+```bash
+# 1. 把 docker-compose.yml 放到 /volume1/docker/dlive/
+cd /volume1/docker/dlive
+
+# 2. 镜像当前为私有，先登录（用户名是你的 GitHub 账号）
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
+
+# 3. 拉取并启动
+docker compose up -d
+
+# 4. 访问
+# http://你的NAS局域网IP:8000
+```
+
+> 若希望免登录直接拉取，可到 https://github.com/1240882294?tab=packages → `d-live` → Package settings → Change visibility → Public（此操作不可逆）。
+
 ## 使用说明
 
-1. 打开 Web 页面，在「添加直播」里粘贴抖音分享链接或直播间链接，也可以直接粘贴 `.m3u8` / `.flv` 地址。
+### 自动发现（推荐，无需输入链接）
+
+1. 打开 Web 页面，在右上角「自动发现直播」卡片打开「自动随机拉取」开关。
+2. 「直播分类」默认「游戏」，可切换聊天/音乐/生活/运动。
+3. 系统会立即随机拉取一个该分类下正在直播的房间并开始播放；之后每隔「轮播设置」里的间隔（默认 900 秒 = 15 分钟）自动换一个随机直播。
+4. 点击「立即换一个随机直播」可手动提前切换。系统会自动避开最近播过的房间。
+
+> 自动发现读取的是抖音直播分区页**公开展示**的列表，直播间号交给解析器按与手动输入相同的方式解析。若某些直播间解析失败，系统会自动跳过并重试下一个。
+
+### 手动添加
+
+1. 在「添加直播」里粘贴抖音分享链接或直播间链接，也可以直接粘贴 `.m3u8` / `.flv` 地址。
 2. 条目会出现在右侧播放列表，点击条目旁的 `▶` 可立即播放，点击 `✕` 删除。
 3. 在「轮播设置」中开关自动轮播、修改间隔（秒）和画质。
 4. 顶部按钮可控制上一条 / 下一条 / 继续 / 停止。网页关闭后，后台仍会按当前列表继续拉流与轮播。
@@ -95,6 +134,14 @@ ffmpeg 无转码拉流 → HLS 分片（/hls/<id>/index.m3u8）
 | `DOUYIN_PROXY` | HTTP/SOCKS 代理地址，例如 `http://user:pass@host:port` |
 | `TZ` | 时区，默认 `Asia/Shanghai` |
 
+配置（`data/config.json` 或 Web 界面）新增字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `auto_discover` | 是否开启自动发现随机直播，默认 `false` |
+| `discover_category` | 发现分区：`game`(游戏，默认) / `chat` / `music` / `life` / `sport` |
+| `rotate_seconds` | 轮播间隔，默认 `900`（15 分钟） |
+
 ## API
 
 | 方法 | 路径 | 说明 |
@@ -114,7 +161,11 @@ ffmpeg 无转码拉流 → HLS 分片（/hls/<id>/index.m3u8）
 
 ```text
 .
-├── app/                  # FastAPI 后端 + 前端静态资源
+├── app/
+│   ├── discovery.py      # 抖音分区直播发现（动态签名 + 随机挑选）
+│   ├── resolver.py       # 直播链接解析
+│   ├── supervisor.py     # 后台守护 + 自动发现轮播
+│   └── static/           # 前端监控界面
 ├── data/config.json      # 持久化配置（由容器生成）
 ├── data/ffmpeg.log       # ffmpeg 日志（由容器生成）
 ├── hls/                  # 运行时 HLS 分片（由容器生成）

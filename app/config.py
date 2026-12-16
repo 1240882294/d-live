@@ -17,8 +17,10 @@ HLS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "auto_rotate": True,
-    "rotate_seconds": 300,
+    "rotate_seconds": 900,          # 默认 15 分钟轮播一次
     "quality": "OD",
+    "auto_discover": False,          # 开启后自动从分区随机拉取直播
+    "discover_category": "game",     # 发现分区，默认游戏
     "items": [],
 }
 
@@ -35,8 +37,10 @@ def _normalize(raw: Dict[str, Any] | None) -> Dict[str, Any]:
     try:
         cfg["rotate_seconds"] = max(10, int(cfg["rotate_seconds"]))
     except (TypeError, ValueError):
-        cfg["rotate_seconds"] = 300
+        cfg["rotate_seconds"] = 900
     cfg["quality"] = str(cfg["quality"]).upper()
+    cfg["auto_discover"] = bool(cfg.get("auto_discover", False))
+    cfg["discover_category"] = str(cfg.get("discover_category") or "game").lower()
     items = []
     for it in cfg.get("items") or []:
         if not isinstance(it, dict):

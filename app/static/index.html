@@ -53,6 +53,26 @@
     </section>
 
     <aside class="side">
+      <section class="card discover-card">
+        <h2>自动发现直播 <span class="tag">推荐</span></h2>
+        <label class="row">
+          <span>自动随机拉取</span>
+          <input type="checkbox" id="autoDiscover">
+        </label>
+        <label class="row">
+          <span>直播分类</span>
+          <select id="discoverCategory">
+            <option value="game">游戏</option>
+            <option value="chat">聊天</option>
+            <option value="music">音乐</option>
+            <option value="life">生活</option>
+            <option value="sport">运动</option>
+          </select>
+        </label>
+        <button id="btnShuffle" class="btn full">立即换一个随机直播</button>
+        <p class="hint">开启后无需手动输入链接：每次轮播到点，自动从所选分类随机拉取一个正在直播的房间。默认每 15 分钟换一个。</p>
+      </section>
+
       <section class="card">
         <h2>轮播设置</h2>
         <label class="row">
@@ -61,7 +81,7 @@
         </label>
         <label class="row">
           <span>间隔（秒）</span>
-          <input type="number" id="rotateSeconds" min="10" step="10" value="300">
+          <input type="number" id="rotateSeconds" min="10" step="10" value="900">
         </label>
         <label class="row">
           <span>画质</span>

@@ -7,8 +7,9 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/app/data
-      - ./hls:/app/hls
+      # 绿联 NAS 本地安装目录（对应 /volume1/docker/dlive）
+      - /volume1/docker/dlive/data:/app/data
+      - /volume1/docker/dlive/hls:/app/hls
     environment:
       TZ: Asia/Shanghai
       # 某些直播间需要登录态时，填入从浏览器复制的 Cookie 字符串

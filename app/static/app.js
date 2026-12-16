@@ -66,7 +66,7 @@ function renderPlaylist(items, activeId) {
   const ul = $('playlist');
   $('itemCount').textContent = items.length;
   if (!items.length) {
-    ul.innerHTML = '<li class="empty">还没有直播，粘贴分享链接添加吧。</li>';
+    ul.innerHTML = '<li class="empty">播放列表为空。可粘贴链接添加，或开启上方「自动发现直播」由系统随机拉取。</li>';
     return;
   }
   ul.innerHTML = items.map((it) => {
@@ -115,9 +115,15 @@ function applySettingsUI(s) {
   const auto = $('autoRotate');
   const sec = $('rotateSeconds');
   const q = $('quality');
+  const ad = $('autoDiscover');
+  const cat = $('discoverCategory');
   if (document.activeElement !== auto) auto.checked = s.auto_rotate;
   if (document.activeElement !== sec) sec.value = s.rotate_seconds;
   if (document.activeElement !== q) q.value = s.quality;
+  if (document.activeElement !== ad) ad.checked = !!s.auto_discover;
+  if (document.activeElement !== cat) cat.value = s.discover_category || 'game';
+  cat.disabled = !s.auto_discover;
+  $('btnShuffle').disabled = !s.auto_discover;
 }
 
 function render(s) {
@@ -183,7 +189,16 @@ async function pushSettings(patch) {
 }
 
 $('btnPrev').onclick = async () => { await api('/api/control/previous', { method: 'POST' }); toast('上一条'); refresh(); };
-$('btnNext').onclick = async () => { await api('/api/control/next', { method: 'POST' }); toast('下一条'); refresh(); };
+$('btnNext').onclick = async () => {
+  if ($('autoDiscover').checked) {
+    await api('/api/control/shuffle', { method: 'POST' });
+    toast('正在随机更换直播…');
+  } else {
+    await api('/api/control/next', { method: 'POST' });
+    toast('下一条');
+  }
+  refresh();
+};
 $('btnPlay').onclick = async () => { await api('/api/control/play', { method: 'POST' }); toast('继续播放'); refresh(); };
 $('btnPause').onclick = async () => { await api('/api/control/pause', { method: 'POST' }); toast('后台已停止'); refresh(); };
 $('btnMute').onclick = () => {
@@ -194,6 +209,15 @@ $('btnMute').onclick = () => {
 $('autoRotate').onchange = (e) => pushSettings({ auto_rotate: e.target.checked });
 $('rotateSeconds').onchange = (e) => pushSettings({ rotate_seconds: Number(e.target.value) });
 $('quality').onchange = (e) => pushSettings({ quality: e.target.value });
+$('autoDiscover').onchange = (e) => pushSettings({ auto_discover: e.target.checked });
+$('discoverCategory').onchange = (e) => pushSettings({ discover_category: e.target.value });
+$('btnShuffle').onclick = async () => {
+  try {
+    await api('/api/control/shuffle', { method: 'POST' });
+    toast('正在随机更换直播…');
+    refresh();
+  } catch (e) { toast(e.message); }
+};
 
 $('addForm').onsubmit = async (e) => {
   e.preventDefault();
