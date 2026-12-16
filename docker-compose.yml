@@ -1,7 +1,7 @@
 services:
   douyin-live-hub:
-    build: .
-    image: douyin-live-hub:latest
+    # 远程可拉取镜像；把 GITHUB_USERNAME 改成你的 GitHub 用户名即可
+    image: ghcr.io/${GITHUB_USERNAME:-your-name}/d-live:latest
     container_name: douyin-live-hub
     restart: unless-stopped
     ports:
@@ -15,3 +15,7 @@ services:
       # DOUYIN_COOKIES: "ttwid=...; sessionid=..."
       # DOUYIN_PROXY: "http://user:pass@host:port"
     stop_signal: SIGTERM
+
+    # 如需本地构建，取消下面两行注释并把上面的 image 行注释掉
+    # build: .
+    # image: douyin-live-hub:local
