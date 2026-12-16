@@ -37,30 +37,27 @@ docker run -d --name douyin-live-hub \
   douyin-live-hub:latest
 ```
 
-## 发布到 GitHub / ghcr.io（授权恢复后执行）
+## 发布到 GitHub / ghcr.io
 
-本地代码已初始化 Git 并生成一个提交。GitHub 连接器当前返回 `401 Bad credentials`，请在 CodeBuddy 设置 → 连接器 → GitHub 中重新授权（必要时先断开再连接），然后执行：
+项目已发布到 GitHub 仓库：[https://github.com/1240882294/d-live](https://github.com/1240882294/d-live)
 
-```bash
-cd /workspace/douyin-live-hub
+远程镜像已推送到 GitHub Container Registry：
 
-# 1. 创建远程仓库 d-live 并推送（OWNER 替换为你的 GitHub 用户名）
-git remote add origin https://github.com/OWNER/d-live.git
-git branch -M main
-git push -u origin main
-
-# 2. 登录 GitHub Container Registry（使用具备 write:packages 权限的 Token）
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u OWNER --password-stdin
-
-# 3. 构建并推送镜像
-docker build -t ghcr.io/OWNER/d-live:latest .
-docker push ghcr.io/OWNER/d-live:latest
-
-# 4. 在任意机器拉取并运行
-GITHUB_USERNAME=OWNER docker compose up -d
+```
+ghcr.io/1240882294/d-live:latest
 ```
 
-`docker-compose.yml` 中的镜像地址使用 `ghcr.io/${GITHUB_USERNAME:-your-name}/d-live:latest`，设置 `GITHUB_USERNAME` 环境变量或直接替换 `your-name` 即可。
+`docker-compose.yml` 已配置为直接拉取该远程镜像，在任意安装 Docker 的机器上执行：
+
+```bash
+docker compose up -d
+```
+
+如需登录拉取私有仓库或重新推送镜像，可使用具备 `repo` + `write:packages` 权限的 Classic PAT：
+
+```bash
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
+```
 
 ## 使用说明
 

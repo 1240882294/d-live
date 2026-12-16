@@ -1,7 +1,7 @@
 services:
   douyin-live-hub:
-    # 远程可拉取镜像；把 GITHUB_USERNAME 改成你的 GitHub 用户名即可
-    image: ghcr.io/${GITHUB_USERNAME:-your-name}/d-live:latest
+    # 远程可拉取镜像（GitHub Container Registry）
+    image: ghcr.io/1240882294/d-live:latest
     container_name: douyin-live-hub
     restart: unless-stopped
     ports:
