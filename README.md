@@ -42,7 +42,7 @@ docker run -d --name douyin-live-hub \
 
 项目已发布到 GitHub 仓库：[https://github.com/1240882294/d-live](https://github.com/1240882294/d-live)
 
-远程镜像已推送到 GitHub Container Registry：
+远程镜像已推送到 GitHub Container Registry，并已设为**公开**（无需登录即可拉取）：
 
 ```
 ghcr.io/1240882294/d-live:latest
@@ -54,11 +54,30 @@ ghcr.io/1240882294/d-live:latest
 docker compose up -d
 ```
 
-如需登录拉取私有仓库或重新推送镜像，可使用具备 `repo` + `write:packages` 权限的 Classic PAT：
+如需重新推送镜像，可使用具备 `repo` + `write:packages` 权限的 Classic PAT：
 
 ```bash
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
 ```
+
+### 镜像加速拉取（国内网络）
+
+官方 `ghcr.io` 在国内拉取较慢。毫秒镜像提供 ghcr 专属免费通道，把 `ghcr.io/` 前缀替换为 `ghcr.1ms.run/` 即可，`docker-compose.yml` 已默认使用该加速地址：
+
+```yaml
+image: ghcr.1ms.run/1240882294/d-live:latest
+```
+
+可用加速源（镜像已公开，均无需登录；某个失效时替换 `image` 行即可）：
+
+| 加速源 | 地址 |
+| --- | --- |
+| 毫秒镜像（默认） | `ghcr.1ms.run/1240882294/d-live:latest` |
+| 南京大学 | `ghcr.nju.edu.cn/1240882294/d-live:latest` |
+| DaoCloud | `m.daocloud.io/ghcr.io/1240882294/d-live:latest` |
+| 官方源（回退） | `ghcr.io/1240882294/d-live:latest` |
+
+> 这类加速器是**拉取式缓存**：第一次通过加速域名拉取时，它会自动回源 ghcr.io 并把镜像缓存到国内节点，之后即走缓存加速。因此无需、也无法预先"推送"镜像到加速器，改好地址直接拉取即可。
 
 ## 绿联 NAS 本地部署（/volume1/docker/dlive）
 
@@ -75,17 +94,15 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
 # 1. 把 docker-compose.yml 放到 /volume1/docker/dlive/
 cd /volume1/docker/dlive
 
-# 2. 镜像当前为私有，先登录（用户名是你的 GitHub 账号）
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u 1240882294 --password-stdin
-
-# 3. 拉取并启动
+# 2. 拉取并启动（镜像已公开 + 走加速地址，无需登录）
+docker compose pull
 docker compose up -d
 
-# 4. 访问
+# 3. 访问
 # http://你的NAS局域网IP:8000
 ```
 
-> 若希望免登录直接拉取，可到 https://github.com/1240882294?tab=packages → `d-live` → Package settings → Change visibility → Public（此操作不可逆）。
+> 镜像已设为 Public，可免登录直接拉取；`docker-compose.yml` 默认走毫秒镜像加速通道，国内拉取更快。若该通道不通，按上文「镜像加速拉取」表换成备用地址。
 
 ## 使用说明
 
@@ -177,7 +194,6 @@ ffmpeg 无转码拉流 → HLS 分片（/hls/<id>/index.m3u8）
 │   ├── supervisor.py     # 后台守护 + 自动发现轮播
 │   └── static/           # 前端监控界面
 ├── data/config.json      # 持久化配置（由容器生成）
-├── data/ffmpeg.log       # ffmpeg 日志（由容器生成）
 ├── hls/                  # 运行时 HLS 分片（由容器生成）
 ├── Dockerfile
 ├── docker-compose.yml
@@ -188,5 +204,5 @@ ffmpeg 无转码拉流 → HLS 分片（/hls/<id>/index.m3u8）
 
 - **提示“主播未开播 / 解析失败”**：确认链接有效且主播正在直播；部分直播间需要 Cookie，按上文配置 `DOUYIN_COOKIES`。
 - **画面黑屏但状态显示播放中**：浏览器不支持 HLS 或自动播放被拦截；点击页面播放器或取消静音后重试。
-- **CPU 占用高**：本方案不转码，正常情况下占用很低；若异常请查看 `data/ffmpeg.log`。
+- **CPU 占用高**：本方案不转码，正常情况下占用很低；若异常请查看 Web 页「实时日志」或容器日志。
 - **分享链接过一段时间失效**：守护进程会在拉流中断后重新解析；若是直链过期，请重新添加有效直链。

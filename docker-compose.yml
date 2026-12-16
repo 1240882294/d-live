@@ -1,7 +1,10 @@
 services:
   douyin-live-hub:
-    # 远程可拉取镜像（GitHub Container Registry）
-    image: ghcr.io/1240882294/d-live:latest
+    # 加速拉取地址：毫秒镜像 ghcr 通道（镜像已公开，免费可用，无需登录）
+    image: ghcr.1ms.run/1240882294/d-live:latest
+    # 官方源（较慢，可回退）：ghcr.io/1240882294/d-live:latest
+    # 备用加速1（南大）：ghcr.nju.edu.cn/1240882294/d-live:latest
+    # 备用加速2（DaoCloud）：m.daocloud.io/ghcr.io/1240882294/d-live:latest
     container_name: douyin-live-hub
     restart: unless-stopped
     ports:
