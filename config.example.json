@@ -4,5 +4,9 @@
   "quality": "OD",
   "auto_discover": false,
   "discover_category": "game",
+  "android_client": true,
+  "schedule_enabled": false,
+  "schedule_start": "08:00",
+  "schedule_stop": "23:00",
   "items": []
 }

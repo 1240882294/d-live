@@ -21,10 +21,29 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "quality": "OD",
     "auto_discover": False,          # 开启后自动从分区随机拉取直播
     "discover_category": "game",     # 发现分区，默认游戏
+    "android_client": True,          # 伪装安卓手机客户端解析与拉流
+    "schedule_enabled": False,       # 每日定时启停开关
+    "schedule_start": "08:00",       # 每日开始播放时间（HH:MM）
+    "schedule_stop": "23:00",        # 每日停止播放时间（HH:MM）
     "items": [],
 }
 
 _lock = threading.Lock()
+
+
+def _normalize_hhmm(value: Any, default: str) -> str:
+    """把时间规范化为 HH:MM（24 小时制），非法值回退默认。"""
+    if not isinstance(value, str):
+        return default
+    s = value.strip()
+    try:
+        parts = s.split(":")
+        h, m = int(parts[0]), int(parts[1])
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return f"{h:02d}:{m:02d}"
+    except (IndexError, ValueError, AttributeError):
+        pass
+    return default
 
 
 def _normalize(raw: Dict[str, Any] | None) -> Dict[str, Any]:
@@ -41,6 +60,10 @@ def _normalize(raw: Dict[str, Any] | None) -> Dict[str, Any]:
     cfg["quality"] = str(cfg["quality"]).upper()
     cfg["auto_discover"] = bool(cfg.get("auto_discover", False))
     cfg["discover_category"] = str(cfg.get("discover_category") or "game").lower()
+    cfg["android_client"] = bool(cfg.get("android_client", True))
+    cfg["schedule_enabled"] = bool(cfg.get("schedule_enabled", False))
+    cfg["schedule_start"] = _normalize_hhmm(cfg.get("schedule_start"), "08:00")
+    cfg["schedule_stop"] = _normalize_hhmm(cfg.get("schedule_stop"), "23:00")
     items = []
     for it in cfg.get("items") or []:
         if not isinstance(it, dict):

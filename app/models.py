@@ -22,6 +22,10 @@ class SettingsUpdate(BaseModel):
     quality: Optional[str] = None
     auto_discover: Optional[bool] = None
     discover_category: Optional[str] = None
+    android_client: Optional[bool] = None
+    schedule_enabled: Optional[bool] = None
+    schedule_start: Optional[str] = None
+    schedule_stop: Optional[str] = None
 
 
 class ItemView(BaseModel):
@@ -55,6 +59,13 @@ class StatusView(BaseModel):
     quality: str
     auto_discover: bool = False
     discover_category: str = "game"
+    android_client: bool = True
+    schedule_enabled: bool = False
+    schedule_start: str = "08:00"
+    schedule_stop: str = "23:00"
+    in_schedule_window: bool = True
+    schedule_next_change: str = ""
+    schedule_next_action: str = ""
     current: Optional[CurrentView] = None
     items: List[ItemView] = []
     message: str = ""

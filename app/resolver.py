@@ -9,9 +9,31 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import dataclass
+from typing import Optional
 from urllib.parse import urlparse
 
 DEFAULT_QUALITY = "OD"
+
+# 伪装安卓手机客户端的请求参数（与 streamget 的 a_bogus 签名绑定）
+ANDROID_UA = (
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+)
+# 与 ffmpeg 拉流一致的安卓请求头
+ANDROID_FFMPEG_HEADERS = (
+    "Referer: https://live.douyin.com/\r\n"
+    f"User-Agent: {ANDROID_UA}\r\n"
+)
+PC_FFMPEG_HEADERS = (
+    "Referer: https://live.douyin.com/\r\n"
+    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36\r\n"
+)
+
+
+def ffmpeg_headers(android_client: bool = True) -> str:
+    """返回 ffmpeg 拉流使用的请求头。"""
+    return ANDROID_FFMPEG_HEADERS if android_client else PC_FFMPEG_HEADERS
 
 
 @dataclass
@@ -60,7 +82,66 @@ def _direct_info(raw: str, name: str, kind: str) -> StreamInfo:
     )
 
 
-async def resolve_stream(input_url: str, quality: str = DEFAULT_QUALITY, name: str = "") -> StreamInfo:
+async def _resolve_android(
+    live, input_url: str, quality: str
+):
+    """以安卓手机 UA + 移动端参数请求抖音 web enter 接口，签名与 UA 绑定。"""
+    import json
+    import urllib.parse
+
+    from streamget.platforms.douyin.ab_sign import ab_sign
+    from streamget.requests.async_http import async_req
+
+    web_rid = input_url.split("?")[0].rsplit("/", maxsplit=1)[-1]
+    cookies = os.getenv("DOUYIN_COOKIES") or ""
+    # 没配置 Cookie 时，使用 streamget 内置的基础 ttwid，避免风控
+    if "ttwid=" not in cookies:
+        cookies = (
+            "ttwid=1%7CmDcInbJ7AJ-2PGtsgrG4xj7SOiNMzePqQBF1LMO2Qkg%7C"
+            "1761107324%7Cbbf97c2cd9f8eae8e8c36db4ef50c323deaa4b161179170aaf659590867c162d"
+        )
+    headers = {
+        "referer": "https://live.douyin.com/",
+        "user-agent": ANDROID_UA,
+        "accept-language": "zh-CN,zh;q=0.9",
+        "cookie": cookies,
+    }
+    params = {
+        "aid": "6383",
+        "app_name": "douyin_web",
+        "live_id": "1",
+        "device_platform": "android",
+        "language": "zh-CN",
+        "browser_language": "zh-CN",
+        "browser_platform": "Linux; Android 13",
+        "browser_name": "Chrome",
+        "browser_version": "116.0.0.0",
+        "web_rid": web_rid,
+        "is_need_double_stream": "false",
+        "msToken": "",
+    }
+    api = "https://live.douyin.com/webcast/room/web/enter/?" + urllib.parse.urlencode(params)
+    api += "&a_bogus=" + ab_sign(urllib.parse.urlparse(api).query, ANDROID_UA)
+    raw = await async_req(api, proxy_addr=live.proxy_addr, headers=headers)
+    if not raw:
+        raise RuntimeError("安卓端请求触发风控")
+    j = json.loads(raw)
+    d = j.get("data") or {}
+    rooms = d.get("data") or []
+    if not rooms:
+        raise RuntimeError(j.get("status_message") or d.get("prompts") or "安卓端未获取到直播数据")
+    room_data = rooms[0]
+    room_data["anchor_name"] = (d.get("user") or {}).get("nickname") or ""
+    room_data["live_url"] = "https://live.douyin.com/" + str(web_rid)
+    return await live.fetch_stream_url(room_data, quality or DEFAULT_QUALITY)
+
+
+async def resolve_stream(
+    input_url: str,
+    quality: str = DEFAULT_QUALITY,
+    name: str = "",
+    android_client: bool = True,
+) -> StreamInfo:
     """解析输入，返回可用于 ffmpeg 的流信息。失败时 error 非空。"""
     input_url = (input_url or "").strip()
     if not input_url:
@@ -77,12 +158,30 @@ async def resolve_stream(input_url: str, quality: str = DEFAULT_QUALITY, name: s
             cookies=os.getenv("DOUYIN_COOKIES") or None,
             proxy_addr=os.getenv("DOUYIN_PROXY") or None,
         )
-        data = await asyncio.wait_for(
-            live.fetch_web_stream_data(input_url), timeout=25
-        )
-        stream_obj = await asyncio.wait_for(
-            live.fetch_stream_url(data, quality or DEFAULT_QUALITY), timeout=25
-        )
+        stream_obj = None
+        last_exc: Optional[Exception] = None
+        # 安卓伪装优先，失败自动回退 streamget 默认 PC 解析
+        attempts = ["android", "web"] if android_client else ["web"]
+        for mode in attempts:
+            try:
+                if mode == "android":
+                    stream_obj = await asyncio.wait_for(
+                        _resolve_android(live, input_url, quality), timeout=25
+                    )
+                else:
+                    data = await asyncio.wait_for(
+                        live.fetch_web_stream_data(input_url), timeout=25
+                    )
+                    stream_obj = await asyncio.wait_for(
+                        live.fetch_stream_url(data, quality or DEFAULT_QUALITY), timeout=25
+                    )
+                if getattr(stream_obj, "is_live", False):
+                    break
+            except Exception as exc:  # noqa: BLE001 - 尝试下一种模式
+                last_exc = exc
+                continue
+        if stream_obj is None:
+            raise last_exc or RuntimeError("未能解析直播地址")
     except Exception as exc:  # noqa: BLE001 - 解析失败要转成用户可读状态
         return StreamInfo(error=f"解析失败：{exc}")
 

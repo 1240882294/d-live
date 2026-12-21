@@ -113,6 +113,14 @@ body {
 
 .section-head { display: flex; align-items: center; justify-content: space-between; }
 .count { font-size: 12px; color: var(--muted); }
+.tag.tag-on { background: rgba(46,204,113,.18); color: #4cd98a; border-color: rgba(46,204,113,.45); }
+.tag.tag-off { background: rgba(255,180,60,.16); color: #ffc266; border-color: rgba(255,180,60,.4); }
+.time-row input[type="time"] {
+  width: 110px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--card-2);
+  color: var(--text); font-size: 13px;
+}
+.time-row input[type="time"]:disabled { opacity: .45; cursor: not-allowed; }
 .playlist { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
 .playlist li {
   display: flex; align-items: center; gap: 8px;

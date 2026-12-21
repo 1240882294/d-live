@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional
 from .config import HLS_DIR, load_config, save_config
 from .discovery import pick_random_room
 from .logbuf import log
-from .resolver import StreamInfo, guess_kind, resolve_stream
+from .resolver import StreamInfo, ffmpeg_headers, guess_kind, resolve_stream
 
 
 class StreamSupervisor:
@@ -42,11 +42,96 @@ class StreamSupervisor:
         self._task: Optional[asyncio.Task] = None
         self._recent_rids: set = set()   # 自动发现时避免短期内重复同一直播间
         self._log_thread: Optional[threading.Thread] = None
+        self._schedule_in_window: bool = self._in_schedule_window()  # 当前是否处于每日播放时段
+        self._schedule_dirty: bool = False
+
+    # ---------- 每日定时窗口 ----------
+    @staticmethod
+    def _now_hhmm() -> str:
+        """按容器本地时区（默认 Asia/Shanghai）返回当前 HH:MM。"""
+        return time.strftime("%H:%M", time.localtime())
+
+    def _in_schedule_window(self, at_hhmm: Optional[str] = None) -> bool:
+        """判断给定时刻是否处于每日播放时段；支持跨天区间。"""
+        if not self.cfg.get("schedule_enabled"):
+            return True
+        now = at_hhmm or self._now_hhmm()
+        start = self.cfg.get("schedule_start", "08:00")
+        stop = self.cfg.get("schedule_stop", "23:00")
+        if start == stop:
+            return True  # 起止相同视为全天播放
+        if start < stop:
+            return start <= now < stop
+        # 跨天：例如 22:00 → 02:00
+        return now >= start or now < stop
+
+    def _next_schedule_info(self) -> dict:
+        """返回下次计划任务切换的时间与动作，供前端展示。"""
+        if not self.cfg.get("schedule_enabled"):
+            return {"enabled": False, "in_window": True, "next_change": "", "next_action": ""}
+        now = self._now_hhmm()
+        in_window = self._in_schedule_window(now)
+        start = self.cfg.get("schedule_start", "08:00")
+        stop = self.cfg.get("schedule_stop", "23:00")
+        # 从当前分钟往后找下一个边界（最多 48 小时）
+        base = time.localtime()
+        for delta in range(0, 48 * 60 + 1):
+            t = time.localtime(time.mktime(base) + delta * 60)
+            hhmm = time.strftime("%H:%M", t)
+            was_in = self._in_schedule_window(
+                time.strftime("%H:%M", time.localtime(time.mktime(base) + (delta - 1) * 60))
+            ) if delta > 0 else in_window
+            now_in = self._in_schedule_window(hhmm)
+            if now_in != was_in:
+                return {
+                    "enabled": True,
+                    "in_window": in_window,
+                    "next_change": hhmm,
+                    "next_action": "start" if now_in else "stop",
+                }
+        return {"enabled": True, "in_window": in_window, "next_change": "", "next_action": ""}
+
+    async def _apply_schedule(self) -> None:
+        """每分钟检查一次计划任务窗口变化，到点自动启停后台拉流。"""
+        in_window = self._in_schedule_window()
+        async with self._lock:
+            window_changed = in_window != self._schedule_in_window
+            changed = window_changed or self._schedule_dirty
+            self._schedule_in_window = in_window
+            self._schedule_dirty = False
+            if not changed:
+                return
+            if not in_window:
+                # 进入关闭时段：停止拉流
+                self.current_item = None
+                self.stream_info = StreamInfo()
+                self.started_at = 0.0
+                self.last_error = ""
+                self.message = f"计划任务：{self.cfg.get('schedule_stop')} 已到关闭时间"
+                need_kill = True
+                action = "stop"
+            else:
+                # 进入播放时段：恢复拉流
+                self._force_switch = True
+                self._retry_after = 0.0
+                self.message = "计划任务：已到开启时间，开始拉流"
+                need_kill = False
+                action = "start"
+        if need_kill:
+            await self._kill_ffmpeg()
+        if window_changed:
+            log("INFO", f"计划任务触发：{'开始播放' if action == 'start' else '停止播放'}（时段 {self.cfg.get('schedule_start')}–{self.cfg.get('schedule_stop')}）")
 
     # ---------- 生命周期 ----------
     async def start(self) -> None:
+        self._schedule_in_window = self._in_schedule_window()
         mode = "自动发现" if self.cfg.get("auto_discover") else "手动列表"
-        log("INFO", f"守护进程启动，模式={mode}，轮播间隔={self.cfg['rotate_seconds']}秒，画质={self.cfg['quality']}")
+        sched = (
+            f"，计划任务={'开' if self.cfg.get('schedule_enabled') else '关'}"
+            f"（{self.cfg.get('schedule_start')}–{self.cfg.get('schedule_stop')}）"
+        )
+        client = "安卓客户端" if self.cfg.get("android_client", True) else "PC 客户端"
+        log("INFO", f"守护进程启动，模式={mode}，轮播间隔={self.cfg['rotate_seconds']}秒，画质={self.cfg['quality']}，{client}{sched}")
         self._task = asyncio.create_task(self._loop(), name="stream-supervisor")
 
     async def stop(self) -> None:
@@ -62,8 +147,10 @@ class StreamSupervisor:
     async def _loop(self) -> None:
         while True:
             try:
+                await self._apply_schedule()
                 target: Optional[dict] = None
                 async with self._lock:
+                    play_allowed = self.playback_enabled and self._schedule_in_window
                     auto_discover = bool(self.cfg.get("auto_discover"))
                     rotate_due = (
                         self.cfg["auto_rotate"]
@@ -90,7 +177,7 @@ class StreamSupervisor:
                         )
                         if (
                             need_new
-                            and self.playback_enabled
+                            and play_allowed
                             and not retry_waiting
                         ):
                             target = {"__discover__": True}
@@ -111,7 +198,7 @@ class StreamSupervisor:
                                 self._force_switch = True
                             if (
                                 (self._force_switch or rotate_due or proc_dead)
-                                and self.playback_enabled
+                                and play_allowed
                                 and not retry_waiting
                             ):
                                 if rotate_due and not self._force_switch:
@@ -184,6 +271,7 @@ class StreamSupervisor:
             target.get("input", ""),
             self.cfg.get("quality", "OD"),
             target.get("name", ""),
+            android_client=bool(self.cfg.get("android_client", True)),
         )
 
         async with self._lock:
@@ -222,11 +310,7 @@ class StreamSupervisor:
             shutil.rmtree(room_dir, ignore_errors=True)
         room_dir.mkdir(parents=True, exist_ok=True)
 
-        headers = (
-            "Referer: https://live.douyin.com/\r\n"
-            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36\r\n"
-        )
+        headers = ffmpeg_headers(bool(self.cfg.get("android_client", True)))
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -351,11 +435,14 @@ class StreamSupervisor:
             prev_category = self.cfg.get("discover_category")
             for key in (
                 "auto_rotate", "rotate_seconds", "quality",
-                "auto_discover", "discover_category",
+                "auto_discover", "discover_category", "android_client",
+                "schedule_enabled", "schedule_start", "schedule_stop",
             ):
                 if key in patch and patch[key] is not None:
                     self.cfg[key] = patch[key]
             self.cfg = save_config(self.cfg)
+            if any(k in patch for k in ("schedule_enabled", "schedule_start", "schedule_stop")):
+                self._schedule_dirty = True
 
             now_discover = bool(self.cfg.get("auto_discover"))
             # 切换模式（手动 <-> 自动）或切换分区时，立即切换到新目标
@@ -467,14 +554,23 @@ class StreamSupervisor:
                 "error": info.error,
             }
         alive = self.proc is not None and self.proc.poll() is None
+        in_window = self._in_schedule_window()
+        sched = self._next_schedule_info()
         return {
-            "running": bool(self.playback_enabled and alive),
+            "running": bool(self.playback_enabled and alive and in_window),
             "ffmpeg_alive": alive,
             "auto_rotate": self.cfg["auto_rotate"],
             "rotate_seconds": self.cfg["rotate_seconds"],
             "quality": self.cfg["quality"],
             "auto_discover": bool(self.cfg.get("auto_discover")),
             "discover_category": self.cfg.get("discover_category", "game"),
+            "android_client": bool(self.cfg.get("android_client", True)),
+            "schedule_enabled": bool(self.cfg.get("schedule_enabled")),
+            "schedule_start": self.cfg.get("schedule_start", "08:00"),
+            "schedule_stop": self.cfg.get("schedule_stop", "23:00"),
+            "in_schedule_window": in_window,
+            "schedule_next_change": sched["next_change"],
+            "schedule_next_action": sched["next_action"],
             "current": current,
             "last_error": self.last_error,
             "items": [

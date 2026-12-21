@@ -117,13 +117,43 @@ function applySettingsUI(s) {
   const q = $('quality');
   const ad = $('autoDiscover');
   const cat = $('discoverCategory');
+  const ac = $('androidClient');
+  const se = $('scheduleEnabled');
+  const ss = $('scheduleStart');
+  const sp = $('scheduleStop');
   if (document.activeElement !== auto) auto.checked = s.auto_rotate;
   if (document.activeElement !== sec) sec.value = s.rotate_seconds;
   if (document.activeElement !== q) q.value = s.quality;
   if (document.activeElement !== ad) ad.checked = !!s.auto_discover;
   if (document.activeElement !== cat) cat.value = s.discover_category || 'game';
+  if (document.activeElement !== ac) ac.checked = s.android_client !== false;
+  if (document.activeElement !== se) se.checked = !!s.schedule_enabled;
+  if (document.activeElement !== ss) ss.value = s.schedule_start || '08:00';
+  if (document.activeElement !== sp) sp.value = s.schedule_stop || '23:00';
   cat.disabled = !s.auto_discover;
   $('btnShuffle').disabled = !s.auto_discover;
+  ss.disabled = !s.schedule_enabled;
+  sp.disabled = !s.schedule_enabled;
+
+  // 计划任务状态徽标与下次切换提示
+  const badge = $('schedBadge');
+  const hint = $('schedHint');
+  if (!s.schedule_enabled) {
+    badge.textContent = '未启用';
+    badge.className = 'tag';
+    hint.textContent = '启用后，每天到点自动开始/停止后台拉流（时区跟随容器，默认北京时间）。支持跨天，如 22:00 → 02:00。';
+  } else {
+    const inWin = !!s.in_schedule_window;
+    badge.textContent = inWin ? '播放时段内' : '已到关闭时段';
+    badge.className = 'tag ' + (inWin ? 'tag-on' : 'tag-off');
+    let text = `时段 ${s.schedule_start} – ${s.schedule_stop}，当前${inWin ? '允许播放' : '已停止拉流'}。`;
+    if (s.schedule_next_change) {
+      text += s.schedule_next_action === 'start'
+        ? ` 下次开启 ${s.schedule_next_change}。`
+        : ` 下次关闭 ${s.schedule_next_change}。`;
+    }
+    hint.textContent = text;
+  }
 }
 
 function render(s) {
@@ -218,6 +248,14 @@ $('rotateSeconds').onchange = (e) => pushSettings({ rotate_seconds: Number(e.tar
 $('quality').onchange = (e) => pushSettings({ quality: e.target.value });
 $('autoDiscover').onchange = (e) => pushSettings({ auto_discover: e.target.checked });
 $('discoverCategory').onchange = (e) => pushSettings({ discover_category: e.target.value });
+$('androidClient').onchange = (e) => pushSettings({ android_client: e.target.checked });
+$('scheduleEnabled').onchange = (e) => pushSettings({ schedule_enabled: e.target.checked });
+$('scheduleStart').onchange = (e) => {
+  if (e.target.value) pushSettings({ schedule_start: e.target.value });
+};
+$('scheduleStop').onchange = (e) => {
+  if (e.target.value) pushSettings({ schedule_stop: e.target.value });
+};
 $('btnShuffle').onclick = async () => {
   try {
     await api('/api/control/shuffle', { method: 'POST' });

@@ -77,6 +77,26 @@
         <p class="hint">开启后无需手动输入链接：每次轮播到点，自动从所选分类随机拉取一个正在直播的房间。默认每 15 分钟换一个。</p>
       </section>
 
+      <section class="card schedule-card">
+        <div class="section-head">
+          <h2>每日计划任务</h2>
+          <span class="tag" id="schedBadge">未启用</span>
+        </div>
+        <label class="row">
+          <span>定时启停</span>
+          <input type="checkbox" id="scheduleEnabled">
+        </label>
+        <div class="row time-row">
+          <span>开启时间</span>
+          <input type="time" id="scheduleStart" value="08:00">
+        </div>
+        <div class="row time-row">
+          <span>关闭时间</span>
+          <input type="time" id="scheduleStop" value="23:00">
+        </div>
+        <p class="hint" id="schedHint">启用后，每天到点自动开始/停止后台拉流（时区跟随容器，默认北京时间）。支持跨天，如 22:00 → 02:00。</p>
+      </section>
+
       <section class="card">
         <h2>轮播设置</h2>
         <label class="row">
@@ -97,7 +117,11 @@
             <option value="LD">流畅 LD</option>
           </select>
         </label>
-        <p class="hint">画质在下一次切换/重连时生效。</p>
+        <label class="row">
+          <span>伪装安卓手机</span>
+          <input type="checkbox" id="androidClient">
+        </label>
+        <p class="hint">画质在下一次切换/重连时生效。伪装安卓手机会以移动端 UA 解析并拉流，失败时自动回退 PC 端。</p>
       </section>
 
       <section class="card">
